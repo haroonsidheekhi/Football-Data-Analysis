@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+.venv/
+dashboard.sqlite3
+.env
+data/*.json
