@@ -157,7 +157,14 @@ def index(request):
         match_id="demo"; events=demo_events(); teams=sorted({name(e,"team") for e in events})
     team=request.GET.get("team","")
     if team not in teams: team=teams[0]
-    selected=[e for e in events if name(e,"team")==team]
+    # Penalty shootouts are separate from the match score. Keep the original
+    # chart functions unchanged; select the relevant events before plotting.
+    has_shootout=any(e.get("period")==5 for e in events)
+    phase=request.GET.get("phase","play")
+    if phase!="shootout" or not has_shootout:
+        phase="play"
+    selected=[e for e in events if name(e,"team")==team
+              and (e.get("period")==5)==(phase=="shootout")]
     chart,count,legend=pitch_svg(selected,model)
     shots=[e for e in selected if name(e,"type")=="Shot"]
     passes=[e for e in selected if name(e,"type")=="Pass"]
@@ -165,6 +172,7 @@ def index(request):
         "matches":available_matches(),"models":MODELS,"selected_model":model,
         "match_id":match_id,"team":team,"teams":teams,"chart":chart,"count":count,"legend":legend,
         "chart_title":dict(MODELS)[model],"error":error,"is_demo":match_id=="demo",
+        "phase":phase,"has_shootout":has_shootout,
         "shots":len(shots),"goals":sum(name(e.get("shot") or {},"outcome")=="Goal" for e in shots),
         "passes":len(passes),"completed":sum(not (e.get("pass") or {}).get("outcome") for e in passes),
     })
@@ -175,4 +183,4 @@ def submit(request):
     from django.shortcuts import redirect
     from urllib.parse import urlencode
     query=request.POST if request.method=="POST" else request.GET
-    return redirect(reverse("home")+"?"+urlencode({k:query.get(k,"") for k in ("matchname","modelname","team")}))
+    return redirect(reverse("home")+"?"+urlencode({k:query.get(k,"") for k in ("matchname","modelname","team","phase")}))

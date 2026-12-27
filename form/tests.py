@@ -37,3 +37,35 @@ class DashboardTests(SimpleTestCase):
         self.assertEqual(point([0,0]),(0,0))
     def test_legacy_submit(self):
         self.assertEqual(self.client.post("/submit",{"matchname":"demo","modelname":"2"}).status_code,302)
+
+    def test_shootout_is_separate_from_match_play(self):
+        events=demo_events()
+        for event in events:
+            event["period"]=1
+        import copy
+        extra=copy.deepcopy(next(e for e in events if e["team"]["name"]=="Blue FC" and e["type"]["name"]=="Shot"))
+        extra["period"]=4
+        kick=copy.deepcopy(extra)
+        kick["period"]=5
+        events.extend([extra,kick])
+        with TemporaryDirectory() as d:
+            Path(d,"123.json").write_text(json.dumps(events))
+            with override_settings(MATCH_DATA_DIR=Path(d)):
+                params={"matchname":"123","team":"Blue FC","modelname":"1"}
+                play=self.client.get("/",params)
+                self.assertEqual((play.context["shots"],play.context["goals"],play.context["count"]),(5,2,5))
+                self.assertContains(play,"shootout kicks are excluded")
+                kicks=self.client.get("/",dict(params,phase="shootout"))
+                self.assertEqual((kicks.context["shots"],kicks.context["goals"],kicks.context["count"]),(1,1,1))
+                self.assertContains(kicks,"Scored kicks")
+                for mode in "234":
+                    self.assertEqual(self.client.get("/",dict(params,phase="shootout",modelname=mode)).context["count"],int(mode=="3"))
+                self.assertContains(play,"/static/form/statsbomb-logo.png")
+    def test_invalid_phase_or_no_shootout_returns_match_play(self):
+        for phase in ("shootout","bad"):
+            response=self.client.get("/",{"phase":phase})
+            self.assertEqual(response.context["phase"],"play")
+            self.assertEqual(response.context["shots"],4)
+    def test_legacy_link_keeps_phase(self):
+        response=self.client.get("/submit",{"phase":"shootout"})
+        self.assertIn("phase=shootout",response.url)
